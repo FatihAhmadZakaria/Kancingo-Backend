@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+kancingo-firebase-adminsdk-fbsvc-884ae514f2.json
+*firebase-adminsdk*.json
+*firebase*service*account*.json
+
+# Local Storage & Evidence Photos
+storage/evidence/*
+!storage/evidence/.gitkeep
+
+# Local SQLite test databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+

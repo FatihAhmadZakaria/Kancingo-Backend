@@ -1,0 +1,2 @@
+"""Kancingo Backend application package."""
+

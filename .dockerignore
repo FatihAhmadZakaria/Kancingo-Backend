@@ -1,0 +1,27 @@
+# Never include private Firebase credentials or local secrets in Docker build context
+kancingo-firebase-adminsdk-fbsvc-884ae514f2.json
+*firebase-adminsdk*.json
+*firebase*service*account*.json
+secrets/
+certs/
+.env
+.env.*
+*.pem
+*.key
+
+# Development & test artifacts
+.git/
+.gitignore
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tests/
+docs/
+storage/evidence/*
+!storage/evidence/.gitkeep
+*.db
+*.sqlite
+*.sqlite3
+*.log

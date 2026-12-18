@@ -1,0 +1,92 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: kancingo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kancingo}
+      POSTGRES_USER: ${POSTGRES_USER:-kancingo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=768MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - max_connections=40
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kancingo} -d ${POSTGRES_DB:-kancingo}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: 512m
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kancingo-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-kancingo}:${POSTGRES_PASSWORD:-password}@db:5432/${POSTGRES_DB:-kancingo}
+      STORAGE_PATH: /app/storage/evidence
+      FIREBASE_SERVICE_ACCOUNT_PATH: /run/secrets/kancingo-firebase-adminsdk-fbsvc-884ae514f2.json
+    volumes:
+      - evidence_data:/app/storage/evidence
+      - ./kancingo-firebase-adminsdk-fbsvc-884ae514f2.json:/run/secrets/kancingo-firebase-adminsdk-fbsvc-884ae514f2.json:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    mem_limit: 768m
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: kancingo-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/api/v1/health >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 128m
+
+volumes:
+  postgres_data:
+    driver: local
+  evidence_data:
+    driver: local
+
+networks:
+  backend_net:
+    driver: bridge
+
