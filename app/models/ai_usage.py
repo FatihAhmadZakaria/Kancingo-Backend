@@ -10,10 +10,10 @@ from typing import TYPE_CHECKING
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, Numeric, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, utc_now
+from app.db.base import Base, utc_now
 
 if TYPE_CHECKING:
-    from app.models.exception_request import ExceptionRequest
+    from app.models.permission_request import PermissionRequest
     from app.models.user import User
 
 
@@ -55,7 +55,6 @@ class AIUsageLog(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="ai_usage_logs")
-    exception_request: Mapped[ExceptionRequest | None] = relationship(
+    permission_request: Mapped[PermissionRequest | None] = relationship(
         back_populates="ai_usage_logs"
     )
-

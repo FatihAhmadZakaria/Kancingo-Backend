@@ -8,18 +8,25 @@ from typing import TYPE_CHECKING
 from sqlalchemy import String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.database.base import Base, TimestampMixin
+from app.db.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.ai_usage import AIUsageLog
-    from app.models.exception_request import ExceptionRequest
+    from app.models.permission_request import PermissionRequest
+    from app.models.sync import (
+        BehavioralEvent,
+        ControlledApp,
+        DailyUsageRecord,
+        SyncOperation,
+        UserSyncState,
+    )
 
 
 class User(TimestampMixin, Base):
-    """Lightweight backend reference record keyed by verified Firebase UID.
+    """Backend user reference keyed strictly by verified Firebase UID.
 
-    User profiles, preferences, and protected app configurations stay in Firebase;
-    Time Bank balances remain authoritative on Android.
+    Never stores Firebase passwords; guest users operate entirely offline on Android
+    without creating a backend row until they sign in / migrate.
     """
 
     __tablename__ = "users"
@@ -36,7 +43,7 @@ class User(TimestampMixin, Base):
         nullable=False,
     )
 
-    exception_requests: Mapped[list[ExceptionRequest]] = relationship(
+    permission_requests: Mapped[list[PermissionRequest]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
         passive_deletes=True,
@@ -46,4 +53,29 @@ class User(TimestampMixin, Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
-
+    sync_state: Mapped[UserSyncState | None] = relationship(
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    controlled_apps: Mapped[list[ControlledApp]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    daily_usage_records: Mapped[list[DailyUsageRecord]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    behavioral_events: Mapped[list[BehavioralEvent]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    sync_operations: Mapped[list[SyncOperation]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )

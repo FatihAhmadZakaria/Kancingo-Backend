@@ -1,17 +1,26 @@
-"""AI usage history and non-sensitive provider status endpoints."""
+"""AI provider metadata, usage history, and aggregated behavioral insight endpoints."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.base import BaseAIProvider
-from app.api.v1.endpoints.exceptions import get_ai_provider
-from app.auth.dependencies import get_current_user
+from app.ai.providers.base import BaseAIProvider
+from app.api.dependencies import (
+    get_ai_provider,
+    get_current_user,
+    get_insight_ai_provider,
+)
 from app.core.config import Settings, get_settings
-from app.database.session import get_db_session
+from app.db.session import get_db_session
 from app.models.user import User
-from app.schemas.ai import AIProviderStatusResponse, AIUsageListResponse, AIUsageLogResponse
+from app.schemas.ai import (
+    AIProviderStatusResponse,
+    AIUsageListResponse,
+    AIUsageLogResponse,
+    BehavioralInsightRequest,
+    BehavioralInsightResponse,
+)
 from app.schemas.common import ApiResponse, PaginationMeta
 from app.services.ai_service import AIService
 
@@ -29,7 +38,9 @@ async def get_ai_status(
     payload = AIProviderStatusResponse(
         active_provider=ai_provider.provider_name,
         active_model=ai_provider.model_name,
-        timeout_seconds=settings.ai_timeout_seconds,
+        supports_vision=ai_provider.supports_vision,
+        insight_provider=settings.effective_insight_provider,
+        timeout_seconds=settings.effective_ai_timeout_seconds,
         max_retries=settings.ai_max_retries,
         max_requested_minutes=settings.policy_max_requested_minutes,
         max_approved_minutes=settings.policy_max_approved_minutes,
@@ -70,3 +81,34 @@ async def list_ai_usage(
         message="Riwayat penggunaan AI berhasil diambil.",
     )
 
+
+@router.post("/behavioral-insight", response_model=ApiResponse[BehavioralInsightResponse])
+async def generate_behavioral_insight(
+    body: BehavioralInsightRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    insight_provider: BaseAIProvider = Depends(get_insight_ai_provider),
+    settings: Settings = Depends(get_settings),
+) -> ApiResponse[BehavioralInsightResponse]:
+    """Generate advisory behavioral insights from strictly aggregated, non-PII summaries.
+
+    Does not modify the user's level, quota, punishment history, or Time Bank balance.
+    """
+    ai_service = AIService(settings=settings, provider=insight_provider, session=session)
+    result = await ai_service.generate_behavioral_insight(
+        user_id=current_user.id,
+        aggregated_summary=body.model_dump(mode="json"),
+    )
+    payload = BehavioralInsightResponse(
+        summary=result.insight.summary,
+        observed_patterns=result.insight.observed_patterns,
+        practical_recommendations=result.insight.practical_recommendations,
+        encouragement=result.insight.encouragement,
+        provider=result.provider,
+        model=result.model,
+        advisory_only=True,
+    )
+    return ApiResponse(
+        data=payload,
+        message="Analisis perilaku berhasil dihasilkan.",
+    )

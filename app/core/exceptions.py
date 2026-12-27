@@ -1,4 +1,4 @@
-"""Domain exceptions and global FastAPI error handlers."""
+"""Domain exceptions and centralized FastAPI error handlers."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ logger = get_logger(__name__)
 
 
 class AppException(Exception):
-    """Base application error carrying a safe client-facing message and code."""
+    """Base application error carrying a safe client-facing message and machine-readable code."""
 
     def __init__(
         self,
@@ -33,7 +33,11 @@ class AppException(Exception):
 
 
 class AuthenticationError(AppException):
-    def __init__(self, code: str = "UNAUTHORIZED", message: str = "Autentikasi gagal.") -> None:
+    def __init__(
+        self,
+        code: str = "AUTHENTICATION_REQUIRED",
+        message: str = "Autentikasi diperlukan atau tidak valid.",
+    ) -> None:
         super().__init__(code=code, message=message, status_code=status.HTTP_401_UNAUTHORIZED)
 
 
@@ -52,8 +56,18 @@ class NotFoundError(AppException):
 
 
 class ConflictError(AppException):
-    def __init__(self, code: str = "CONFLICT", message: str = "Permintaan tidak dapat diproses saat ini.") -> None:
-        super().__init__(code=code, message=message, status_code=status.HTTP_409_CONFLICT)
+    def __init__(
+        self,
+        code: str = "CONFLICT",
+        message: str = "Permintaan tidak dapat diproses karena konflik data.",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status.HTTP_409_CONFLICT,
+            details=details,
+        )
 
 
 class ValidationAppError(AppException):
@@ -101,7 +115,7 @@ class RateLimitExceededError(AppException):
     def __init__(
         self,
         code: str = "RATE_LIMIT_EXCEEDED",
-        message: str = "Terlalu banyak permintaan. Silakan coba lagi nanti.",
+        message: str = "Batas kuota permintaan telah tercapai. Silakan coba lagi nanti.",
         retry_after_seconds: int | None = None,
     ) -> None:
         details = {"retry_after_seconds": retry_after_seconds} if retry_after_seconds else None
@@ -128,6 +142,21 @@ class AIProviderUnavailableError(AppException):
         )
 
 
+class AIProviderUnsupportedCapabilityError(AppException):
+    def __init__(
+        self,
+        code: str = "AI_VISION_NOT_SUPPORTED",
+        message: str = "Penyedia AI yang dikonfigurasi tidak mendukung verifikasi gambar multimodal.",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            code=code,
+            message=message,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            details=details,
+        )
+
+
 class AIInvalidResponseError(AppException):
     def __init__(
         self,
@@ -140,19 +169,6 @@ class AIInvalidResponseError(AppException):
             message=message,
             status_code=status.HTTP_502_BAD_GATEWAY,
             details=details,
-        )
-
-
-class StorageError(AppException):
-    def __init__(
-        self,
-        code: str = "STORAGE_ERROR",
-        message: str = "Gagal memproses penyimpanan file bukti.",
-    ) -> None:
-        super().__init__(
-            code=code,
-            message=message,
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
 
@@ -209,8 +225,10 @@ def register_exception_handlers(app: FastAPI) -> None:
             },
         )
         headers: dict[str, str] = {}
-        if exc.code == "RATE_LIMIT_EXCEEDED" and exc.details and exc.details.get("retry_after_seconds"):
-            headers["Retry-After"] = str(exc.details["retry_after_seconds"])
+        if exc.status_code == status.HTTP_429_TOO_MANY_REQUESTS and exc.details:
+            retry_after = exc.details.get("retry_after_seconds")
+            if retry_after:
+                headers["Retry-After"] = str(retry_after)
         return JSONResponse(
             status_code=exc.status_code,
             content=build_error_payload(code=exc.code, message=exc.message, details=exc.details),
@@ -239,7 +257,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         code_map = {
             400: "BAD_REQUEST",
-            401: "UNAUTHORIZED",
+            401: "AUTHENTICATION_REQUIRED",
             403: "FORBIDDEN",
             404: "NOT_FOUND",
             405: "METHOD_NOT_ALLOWED",
@@ -274,4 +292,3 @@ def register_exception_handlers(app: FastAPI) -> None:
                 message="Terjadi kesalahan internal pada server.",
             ),
         )
-

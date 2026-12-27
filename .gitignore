@@ -13,30 +13,31 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 
-# Environment & Secrets
+# Vercel local build & metadata
+.vercel/
+
+# Environment & Secrets (NEVER commit credentials)
 .env
 .env.*
 !.env.example
 secrets/
+certs/
 *.pem
 *.key
+*.crt
 kancingo-firebase-adminsdk-fbsvc-884ae514f2.json
 *firebase-adminsdk*.json
 *firebase*service*account*.json
 
-# Local Storage & Evidence Photos
-storage/evidence/*
-!storage/evidence/.gitkeep
-
-# Local SQLite test databases
+# Local SQLite databases & temporary files
 *.db
 *.sqlite
 *.sqlite3
+*.tmp
 
-# Logs & OS
+# Logs & OS / IDE
 *.log
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
-

@@ -1,11 +1,9 @@
-"""Security middlewares and filename sanitization helpers."""
+"""Security middleware attaching correlation IDs, HTTP security headers, and request timeouts."""
 
 from __future__ import annotations
 
 import asyncio
-import re
 import uuid
-from pathlib import PurePath
 
 from fastapi import Request, Response, status
 from fastapi.responses import JSONResponse
@@ -16,27 +14,9 @@ from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]")
-
-
-def sanitize_display_filename(filename: str | None) -> str:
-    """Extract a safe display-only basename from user-supplied filename.
-
-    Never use this return value to construct filesystem paths.
-    """
-    if not filename:
-        return "evidence"
-    # Strip both POSIX and Windows directory components
-    normalized = filename.replace("\\", "/")
-    basename = PurePath(normalized).name
-    cleaned = _SAFE_FILENAME_RE.sub("_", basename).lstrip(".")
-    if not cleaned:
-        return "evidence"
-    return cleaned[:180]
-
 
 class SecurityMiddleware(BaseHTTPMiddleware):
-    """Attach correlation ID, security headers, and enforce request timeout."""
+    """Attach correlation ID, non-caching security headers, and enforce request timeout."""
 
     def __init__(self, app, *, request_timeout_seconds: float = 45.0) -> None:
         super().__init__(app)
@@ -67,4 +47,3 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Cache-Control"] = response.headers.get("Cache-Control", "no-store")
         return response
-

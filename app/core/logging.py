@@ -1,4 +1,4 @@
-"""Structured JSON logging with sensitive data redaction."""
+"""Structured JSON logging with strict redaction of credentials, tokens, images, and PII."""
 
 from __future__ import annotations
 
@@ -24,6 +24,10 @@ SENSITIVE_KEYS = frozenset(
         "password",
         "private_key",
         "private_key_id",
+        "firebase_private_key",
+        "firebase_client_email",
+        "firebase_service_account_json",
+        "database_url",
         "client_email",
         "client_id",
         "client_x509_cert_url",
@@ -32,7 +36,10 @@ SENSITIVE_KEYS = frozenset(
         "image_bytes",
         "raw_image",
         "base64_image",
+        "inline_data",
+        "prompt",
         "reason",
+        "email",
     }
 )
 
@@ -41,6 +48,7 @@ SENSITIVE_PATTERNS = [
     (re.compile(r"(AIza[0-9A-Za-z\-_]{20,})"), "[REDACTED_API_KEY]"),
     (re.compile(r"(sk-[0-9A-Za-z]{16,})"), "[REDACTED_API_KEY]"),
     (re.compile(r"(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"), "[REDACTED_JWT]"),
+    (re.compile(r"(postgres(?:ql)?(?:\+\w+)?://[^:\s]+:)[^@\s]+(@)", re.IGNORECASE), r"\1[REDACTED]\2"),
     (
         re.compile(
             r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
@@ -48,6 +56,7 @@ SENSITIVE_PATTERNS = [
         ),
         "[REDACTED_PRIVATE_KEY]",
     ),
+    (re.compile(r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+"), "[REDACTED_IMAGE_DATA_URI]"),
 ]
 
 
@@ -64,13 +73,13 @@ def _sanitize_value(value: Any) -> Any:
         }
     if isinstance(value, (list, tuple)):
         return [_sanitize_value(item) for item in value]
-    if isinstance(value, (bytes, bytearray)):
+    if isinstance(value, (bytes, bytearray, memoryview)):
         return f"<bytes len={len(value)} redacted>"
     return value
 
 
 class JsonFormatter(logging.Formatter):
-    """Formats log records as single-line JSON with redaction."""
+    """Formats log records as single-line JSON with automatic redaction."""
 
     _RESERVED_ATTRS = frozenset(
         {
@@ -124,7 +133,7 @@ class JsonFormatter(logging.Formatter):
 
 
 def configure_logging(log_level: str = "INFO") -> None:
-    """Configure root and uvicorn loggers to emit structured JSON logs."""
+    """Configure root and noisy third-party loggers to emit structured JSON logs."""
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
 
@@ -133,10 +142,9 @@ def configure_logging(log_level: str = "INFO") -> None:
     root_logger.addHandler(handler)
     root_logger.setLevel(getattr(logging, log_level.upper(), logging.INFO))
 
-    for noisy in ("uvicorn.access", "httpx", "httpcore"):
+    for noisy in ("uvicorn.access", "httpx", "httpcore", "sqlalchemy.engine"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
 def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(name)
-

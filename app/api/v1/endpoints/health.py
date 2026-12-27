@@ -1,4 +1,4 @@
-"""Health check and readiness endpoints."""
+"""Health check endpoints separating liveness from dependency readiness."""
 
 from __future__ import annotations
 
@@ -11,33 +11,34 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.exceptions import build_error_payload
-from app.database.session import get_db_session
+from app.db.session import get_db_session
 from app.schemas.common import ApiResponse
 
-router = APIRouter(prefix="/health", tags=["Health"])
+root_health_router = APIRouter(prefix="/health", tags=["Health"])
+v1_health_router = APIRouter(prefix="/health", tags=["Health"])
 
 
-@router.get("", response_model=ApiResponse[dict])
-async def health_check(settings: Settings = Depends(get_settings)) -> ApiResponse[dict]:
-    """Lightweight liveness probe."""
+def _build_liveness_response(settings: Settings) -> ApiResponse[dict]:
     return ApiResponse(
         data={
             "status": "ok",
             "service": settings.app_name,
             "version": settings.app_version,
-            "environment": settings.app_env,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         },
         message="Layanan berjalan dengan baik.",
     )
 
 
-@router.get("/ready", response_model=ApiResponse[dict])
-async def readiness_check(
-    session: AsyncSession = Depends(get_db_session),
-    settings: Settings = Depends(get_settings),
+async def _build_readiness_response(
+    session: AsyncSession,
+    settings: Settings,
 ) -> ApiResponse[dict] | JSONResponse:
-    """Readiness probe verifying PostgreSQL connectivity."""
+    """Verify required database connectivity only.
+
+    Optional AI providers are intentionally NOT required for backend readiness so
+    AI outages never block ordinary user authentication or offline-first synchronization.
+    """
     try:
         await session.execute(text("SELECT 1"))
     except Exception:
@@ -53,9 +54,37 @@ async def readiness_check(
         data={
             "status": "ready",
             "database": "connected",
-            "ai_provider": settings.ai_provider,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         },
         message="Layanan siap menerima permintaan.",
     )
 
+
+@root_health_router.get("/live", response_model=ApiResponse[dict])
+async def liveness_probe(settings: Settings = Depends(get_settings)) -> ApiResponse[dict]:
+    """Liveness probe confirming the application process is responding."""
+    return _build_liveness_response(settings)
+
+
+@root_health_router.get("/ready", response_model=ApiResponse[dict])
+async def readiness_probe(
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> ApiResponse[dict] | JSONResponse:
+    """Readiness probe verifying PostgreSQL/database connectivity."""
+    return await _build_readiness_response(session, settings)
+
+
+@v1_health_router.get("", response_model=ApiResponse[dict])
+async def v1_health_check(settings: Settings = Depends(get_settings)) -> ApiResponse[dict]:
+    """Backwards-compatible liveness endpoint at /api/v1/health."""
+    return _build_liveness_response(settings)
+
+
+@v1_health_router.get("/ready", response_model=ApiResponse[dict])
+async def v1_readiness_check(
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> ApiResponse[dict] | JSONResponse:
+    """Backwards-compatible readiness endpoint at /api/v1/health/ready."""
+    return await _build_readiness_response(session, settings)

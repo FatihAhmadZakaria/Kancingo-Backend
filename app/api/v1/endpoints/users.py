@@ -1,10 +1,10 @@
-"""Authenticated user reference endpoint."""
+"""Authenticated user reference endpoint preserving Android compatibility."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from app.auth.dependencies import get_current_user
+from app.api.dependencies import get_current_user
 from app.core.config import Settings, get_settings
 from app.models.user import User
 from app.schemas.common import ApiResponse
@@ -18,9 +18,10 @@ async def get_current_user_profile(
     current_user: User = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> ApiResponse[UserMeResponse]:
-    """Return the backend user reference and active policy limits.
+    """Return the authenticated backend user reference and active policy limits.
 
-    Profile settings remain authoritative in Firebase; Time Bank stays on Android.
+    Profile identity stays in Firebase Authentication; Time Bank and App Locker remain
+    offline-first on Android. Permission images are processed temporarily (retention = 0 days).
     """
     payload = UserMeResponse(
         id=current_user.id,
@@ -32,11 +33,10 @@ async def get_current_user_profile(
             max_approved_minutes=settings.policy_max_approved_minutes,
             max_requests_per_hour=settings.policy_max_requests_per_hour,
             max_requests_per_day=settings.policy_max_requests_per_day,
-            evidence_retention_days=settings.evidence_retention_days,
+            evidence_retention_days=0,
         ),
     )
     return ApiResponse(
         data=payload,
         message="Data pengguna berhasil diambil.",
     )
-

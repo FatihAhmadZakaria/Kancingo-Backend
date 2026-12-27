@@ -1,4 +1,4 @@
-"""User API response schemas (backend reference only; profile stays in Firebase)."""
+"""User API response schemas preserving full Android compatibility."""
 
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ class PolicyLimitsResponse(BaseModel):
     max_approved_minutes: int
     max_requests_per_hour: int
     max_requests_per_day: int
-    evidence_retention_days: int
+    # Preserved for Android UserMeDto compatibility; always 0 because images are never stored permanently
+    evidence_retention_days: int = 0
 
 
 class UserMeResponse(BaseModel):
@@ -24,4 +25,3 @@ class UserMeResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     policy_limits: PolicyLimitsResponse
-

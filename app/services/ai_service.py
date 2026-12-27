@@ -1,15 +1,28 @@
-"""AI orchestration service handling evaluation calls, optional cost estimation, and audit logging."""
+"""AI orchestration service handling permission verification, behavioral insights, and audit logging."""
 
 from __future__ import annotations
 
 import uuid
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.base import AIEvaluationInput, AIProviderResult, BaseAIProvider
+from app.ai.prompts.behavioral_insight import BEHAVIORAL_INSIGHT_SYSTEM_PROMPT
+from app.ai.prompts.permission import DEFAULT_PERMISSION_SYSTEM_PROMPT
+from app.ai.providers.base import (
+    AIPermissionInput,
+    AIPermissionProviderResult,
+    BaseAIProvider,
+    BehavioralInsightInput,
+    BehavioralInsightProviderResult,
+)
 from app.core.config import Settings
-from app.core.exceptions import AIInvalidResponseError, AIProviderUnavailableError
+from app.core.exceptions import (
+    AIInvalidResponseError,
+    AIProviderUnavailableError,
+    AIProviderUnsupportedCapabilityError,
+)
 from app.core.logging import get_logger
 from app.models.ai_usage import AIUsageLog
 from app.repositories.ai_usage_repository import AIUsageRepository
@@ -20,7 +33,7 @@ _ONE_MILLION = Decimal("1000000")
 
 
 class AIService:
-    """Coordinates provider evaluation and persists AI usage logs."""
+    """Coordinates AI provider invocations and persists non-sensitive AI usage telemetry."""
 
     def __init__(
         self,
@@ -41,6 +54,10 @@ class AIService:
     @property
     def model_name(self) -> str:
         return self._provider.model_name
+
+    @property
+    def supports_vision(self) -> bool:
+        return self._provider.supports_vision
 
     def _estimate_cost(
         self,
@@ -98,7 +115,7 @@ class AIService:
         self._usage_repo.add(log_entry)
         await self._session.flush()
 
-    async def evaluate_exception_request(
+    async def evaluate_permission_request(
         self,
         *,
         user_id: uuid.UUID,
@@ -107,18 +124,32 @@ class AIService:
         requested_minutes: int,
         image_bytes: bytes,
         image_mime_type: str,
-    ) -> AIProviderResult:
-        """Invoke configured AI provider and record usage/failure telemetry."""
-        payload = AIEvaluationInput(
+    ) -> AIPermissionProviderResult:
+        """Invoke multimodal AI provider for ephemeral permission verification.
+
+        Never silently falls back to another provider with sensitive image data.
+        """
+        if not self._provider.supports_vision:
+            await self._record_usage(
+                user_id=user_id,
+                request_id=request_id,
+                status="unsupported_capability",
+            )
+            raise AIProviderUnsupportedCapabilityError()
+
+        system_prompt = (
+            self._settings.ai_system_prompt.strip() or DEFAULT_PERMISSION_SYSTEM_PROMPT
+        )
+        payload = AIPermissionInput(
             reason=reason,
             requested_minutes=requested_minutes,
             image_bytes=image_bytes,
             image_mime_type=image_mime_type,
-            system_prompt=self._settings.effective_ai_system_prompt,
+            system_prompt=system_prompt,
         )
 
         try:
-            result = await self._provider.evaluate_exception(payload)
+            result = await self._provider.evaluate_permission(payload)
         except AIInvalidResponseError:
             await self._record_usage(
                 user_id=user_id,
@@ -132,6 +163,13 @@ class AIService:
                     "model": self._provider.model_name,
                     "request_id": str(request_id),
                 },
+            )
+            raise
+        except AIProviderUnsupportedCapabilityError:
+            await self._record_usage(
+                user_id=user_id,
+                request_id=request_id,
+                status="unsupported_capability",
             )
             raise
         except AIProviderUnavailableError as exc:
@@ -161,6 +199,50 @@ class AIService:
         )
         return result
 
+    async def generate_behavioral_insight(
+        self,
+        *,
+        user_id: uuid.UUID,
+        aggregated_summary: dict[str, Any],
+    ) -> BehavioralInsightProviderResult:
+        """Generate advisory behavioral insights from strictly aggregated, non-PII metrics."""
+        payload = BehavioralInsightInput(
+            aggregated_summary=aggregated_summary,
+            system_prompt=BEHAVIORAL_INSIGHT_SYSTEM_PROMPT,
+        )
+
+        try:
+            result = await self._provider.generate_behavioral_insight(payload)
+        except AIInvalidResponseError:
+            await self._record_usage(
+                user_id=user_id,
+                request_id=None,
+                status="insight_invalid_response",
+            )
+            await self._session.commit()
+            raise
+        except AIProviderUnavailableError as exc:
+            status_label = (
+                "insight_timeout" if exc.code == "AI_PROVIDER_TIMEOUT" else "insight_provider_error"
+            )
+            await self._record_usage(
+                user_id=user_id,
+                request_id=None,
+                status=status_label,
+            )
+            await self._session.commit()
+            raise
+
+        await self._record_usage(
+            user_id=user_id,
+            request_id=None,
+            status="insight_success",
+            input_tokens=result.input_tokens,
+            output_tokens=result.output_tokens,
+        )
+        await self._session.commit()
+        return result
+
     async def list_usage_for_user(
         self,
         *,
@@ -173,4 +255,3 @@ class AIService:
             limit=limit,
             offset=offset,
         )
-
